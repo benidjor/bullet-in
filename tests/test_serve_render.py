@@ -1324,3 +1324,41 @@ def test_main_item_carries_stage_tier_and_outlet_for_click_tracking():
     assert 'data-stage="agreed"' in tag
     assert 'data-tier="1"' in tag
     assert 'data-outlet="BBC Sport"' in tag
+
+
+# ── 홈 구역 구별 (2026-11-30 사용자 결정 · 제안 2-라) ─────────────────────
+# 구역 머리글에 한 줄 설명을 달고, 맨 위에 구역 바로가기 줄을 둔다 — 이적 뉴스가
+# 며칠 멈춰 있어도 선수 · 팀 뉴스 · 가십의 최신 날짜가 첫 화면에서 보이게.
+
+def _secnav(html):
+    m = _re.search(r'<nav class="secnav"[^>]*>(.*?)</nav>', html, _re.S)
+    return m.group(1) if m else ""
+
+
+def test_section_heads_carry_a_one_line_description():
+    t = _row(content_hash="t", transfer_stage="rumour")
+    o = _row(content_hash="o", transfer_stage="other")
+    html = render_index([t, o], SOURCES, NOW)
+    assert '<span class="secdesc">영입 · 이적 · 재계약</span>' in _section(html, "transfer")
+    assert '<span class="secdesc">부상 · 경기 · 인터뷰</span>' in _section(html, "team")
+    assert "<h2>선수 · 팀 뉴스</h2>" in _section(html, "team")      # 제목 글자는 그대로
+
+
+def test_secnav_shows_each_sections_latest_day_and_links_to_its_head():
+    t = _row(content_hash="t", transfer_stage="rumour", published_at=datetime(2026, 6, 27, 9))
+    o = _row(content_hash="o", transfer_stage="other", published_at=datetime(2026, 6, 29, 9))
+    g = _low(content_hash="g", title_ko="아스날, 라이스 이적설", published_at=datetime(2026, 6, 29, 8))
+    html = render_index([t, o, g], SOURCES, NOW)
+    nav = _secnav(html)
+    assert '<a href="#sec-transfer">이적 뉴스<span>6월 27일 (토)</span></a>' in nav
+    assert '<a href="#sec-team">선수 · 팀 뉴스<span>오늘</span></a>' in nav
+    assert '<a href="#gossip">가십<span>오늘</span></a>' in nav
+    assert 'id="sec-transfer"' in _section(html, "transfer")      # 바로가기가 닿는 머리글
+    assert 'id="sec-team"' in _section(html, "team")
+
+
+def test_secnav_skips_a_section_without_visible_cards():
+    html = render_index([_row(content_hash="t", transfer_stage="rumour")], SOURCES, NOW)
+    nav = _secnav(html)
+    assert "#sec-transfer" in nav
+    assert "#sec-team" not in nav and "#gossip" not in nav

@@ -1119,13 +1119,14 @@ def render_index(articles: list[dict], sources: dict, now: datetime,
     # 대표의 단계가 곧 묶음의 단계다. 머리글 「오늘 N건」 은 그 구역 카드 + 위쪽 띠 기사로 센다
     # — 그전 「오늘 뉴스」 는 숨긴 「기타」 까지 셌다.
     sections = []
-    for kind, title in (("transfer", "이적 뉴스"), ("team", "선수 · 팀 뉴스")):
+    for kind, title, desc in (("transfer", "이적 뉴스", "영입 · 이적 · 재계약"),
+                              ("team", "선수 · 팀 뉴스", "부상 · 경기 · 인터뷰")):
         mine = [b for b in blocks if b["rep"]["_kind"] == kind]
         days = group_blocks_by_day(mine, now)
         today_n = len({b["rep"]["content_hash"] for b in mine
                        if not b.get("band_dup") and _is_today(b["rep"])}
                       | {a["content_hash"] for a in band if a["_kind"] == kind and _is_today(a)})
-        sections.append({"kind": kind, "title": title, "days": days,
+        sections.append({"kind": kind, "title": title, "desc": desc, "days": days,
                          "cut": mark_day_cut(days), "today": today_n,
                          "hidden_days": sum(1 for d in days if d["extra"] and not d["all_dup"]),
                          # 위쪽 띠 기사만 있는 구역 — 숨김 카드 (필터 도달용) 만 내보내고 머리글은 안 단다
@@ -1133,11 +1134,19 @@ def render_index(articles: list[dict], sources: dict, now: datetime,
     # 가십 바로가기 · 「전체 기사 보기」 는 카드가 보이는 첫 구역 머리글에 단다 — 이적 기사가
     # 전부 위쪽 띠로 올라간 날 이적 구역이 숨으면 링크도 함께 사라졌다 (최종 리뷰 2026-10-20).
     head_kind = next((s["kind"] for s in sections if s["days"] and not s["empty"]), None)
+    # 구역 바로가기 줄 (2026-11-30 사용자 결정) — 카드가 보이는 구역마다 가장 최근 날짜를
+    # 적는다. 이적 뉴스가 며칠 멈춰 있어도 아래 구역의 최신 날짜가 첫 화면에서 보이게.
+    secnav = [{"href": f"#sec-{s['kind']}", "title": s["title"],
+               "day": next(d["label"] for d in s["days"] if not d["all_dup"])}
+              for s in sections if s["days"] and not s["empty"]]
+    if gossip:
+        secnav.append({"href": "#gossip", "title": "가십",
+                       "day": _day_label(to_kst(_group_ts(gossip[0])).date(), today)})
 
     facets = facet_counts(articles, sources, directory=directory, registry=registry,
                           outlet_dir=outlet_dir)
     return _env().get_template("index.html.j2").render(
-        lead=top["lead"], mains=top["mains"], sections=sections, head_kind=head_kind,
+        lead=top["lead"], mains=top["mains"], sections=sections, head_kind=head_kind, secnav=secnav,
         gossip=gossip, gossip_hidden=gossip_hidden, gossip_days=GOSSIP_DAYS,
         gossip_shown=len(gossip) - gossip_hidden, gossip_total=len(gossip),
         gossip_today=gossip_today,
