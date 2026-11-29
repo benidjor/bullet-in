@@ -119,7 +119,21 @@ CANDIDATE_HISTORY_SQL = ("SELECT candidate_counts FROM pipeline_runs "
 # 거취 기사는 단계를 받지만, 영입설이 끝난 선수의 경기 분석 · 근황은 단계가 없어 홈
 # 「선수 · 팀 뉴스」 구역에 섰다 (비니시우스의 레알 마드리드 세비야전 분석 · 실측 4건 ·
 # 전부 다른 구단 이야기). 단계 목록은 배지가 쓰는 것과 같은 transfer_stage.STAGE_ENUMS 다.
+#
+# 확정 선수도 1군 (squad · manager) 만 조건 없이 인정한다 (2026-11-30 사용자 결정).
+# 확정 84명에는 영입 대상 · 링크 선수 37명이 섞여 있다. 2주 수집 검토 (2026-11-15) 에서
+# 화면의 아스날 낱말 없는 카드 66장 중 40장이 다른 구단 글이었다 (래시포드의 맨유 복귀 등).
+# 영입 대상은 보관 선수와 같이 표시하는 이적 단계가 있을 때만 인정한다.
+#
+# 보관 선수는 단계가 없어도 요약에 아스날이 있으면 인정한다 (같은 날 · #556 재검토).
+# 단계 조건이 아스날 경기 글을 함께 뺐다 — 「이삭의 사례는 페널티킥을 얻으려면…」
+# (`88e35b0a` · 요약 「아스날과 리버풀의 경기 중 팀버가 이삭의 유니폼을…」). 이 예외를
+# 확정 영입 대상에도 걸면 배경 설명에 아스날이 한 번 나오는 다른 구단 글이 들어온다
+# (실측 2건 · 벤트너의 유벤투스 시절 회상 등) — 그래서 보관 선수에만 건다.
 _DISPLAYABLE_STAGES = ", ".join(f"'{s}'" for s in transfer_stage.STAGE_ENUMS)
+_SQUAD_CATEGORIES = "'squad', 'manager'"
+_ARSENAL_SUMMARY = ("(a.summary_ko LIKE '%아스날%' OR a.summary_ko LIKE '%아스널%' "
+                    "OR LOWER(a.summary_ko) LIKE '%arsenal%')")
 _ARSENAL_TITLE = ("(a2.title_ko LIKE '%아스날%' OR a2.title_ko LIKE '%아스널%' "
                   "OR LOWER(a2.title_original) LIKE '%arsenal%' "
                   "OR a2.title_original LIKE '%아스날%' "
@@ -128,8 +142,11 @@ LINKED_HASHES_SQL = (
     "SELECT DISTINCT ap.content_hash FROM article_players ap "
     "JOIN players p ON p.id = ap.player_id "
     "JOIN articles a ON a.content_hash = ap.content_hash "
-    "WHERE ap.role <> 'mention' AND (p.status = 'confirmed' OR (p.status = 'archived' "
-    f"AND a.transfer_stage IN ({_DISPLAYABLE_STAGES}) "
+    "WHERE ap.role <> 'mention' AND ("
+    f"(p.status = 'confirmed' AND (p.category IN ({_SQUAD_CATEGORIES}) "
+    f"OR a.transfer_stage IN ({_DISPLAYABLE_STAGES}))) "
+    "OR (p.status = 'archived' "
+    f"AND (a.transfer_stage IN ({_DISPLAYABLE_STAGES}) OR {_ARSENAL_SUMMARY}) "
     "AND EXISTS (SELECT 1 FROM article_players ap2 "
     "JOIN articles a2 ON a2.content_hash = ap2.content_hash "
     f"WHERE ap2.player_id = p.id AND ap2.role <> 'mention' AND {_ARSENAL_TITLE})))")
@@ -222,8 +239,13 @@ def roster_surnames(player_names) -> set[str]:
     return out
 
 
-def _serving_kept(row: dict, terms, names, surnames, linked) -> bool:
-    """fmkorea 글을 화면에 남길지 — 네 신호 중 하나라도 걸리면 남긴다.
+def _serving_kept(row: dict, terms, names, surnames, linked,
+                  target_names=(), target_surnames=()) -> bool:
+    """fmkorea 글을 화면에 남길지 — 다섯 신호 중 하나라도 걸리면 남긴다.
+
+    names · surnames 는 1군 (squad · manager) 이름이다. 영입 대상 · 링크 선수 이름
+    (target_names · target_surnames) 은 그 글에 표시하는 이적 단계가 있을 때만 인정한다
+    (2026-11-30 사용자 결정 · 영입 대상의 다른 구단 근황 글이 화면에 서 있었다).
 
     제목에서 남의 이름을 먼저 지운다 (2026-08-31). 명단 표기가 대부분 성이라, 같은
     성을 쓰는 다른 사람이 제목에 나오면 이 판정이 아스날 기사로 오인한다 — 「베네치아,
@@ -252,7 +274,16 @@ def _serving_kept(row: dict, terms, names, surnames, linked) -> bool:
     if surnames and is_arsenal_relevant(f"{title_o} {title_k}", "", [], surnames):
         return True
     # ④ 추출이 확정 선수를 붙인 기사 — 언급뿐인 귀속은 위 SQL 이 뺀다 (미기입은 남긴다)
-    return row.get("content_hash") in linked
+    if row.get("content_hash") in linked:
+        return True
+    # ⑤ 영입 대상 이름 · 성 — 위 ① ~ ③ 과 같은 판정이되 표시 단계가 있을 때만 남긴다.
+    # 목록이 비면 묻지 않는다 — is_arsenal_relevant 는 빈 목록을 「필터 없음」 으로 읽는다.
+    if row.get("transfer_stage") not in transfer_stage.STAGE_ENUMS:
+        return False
+    return (bool(target_names) and (is_arsenal_relevant(title_o, "", [], target_names)
+                                    or is_arsenal_relevant(title_k, "", [], target_names))
+            or bool(target_surnames)
+            and is_arsenal_relevant(f"{title_o} {title_k}", "", [], target_surnames))
 
 
 def drop_late_official(rows: list[dict],
@@ -275,7 +306,7 @@ def drop_late_official(rows: list[dict],
     return keep, dropped
 
 
-def serving_rows(rows: list[dict], *, relevance_terms, player_names,
+def serving_rows(rows: list[dict], *, relevance_terms, player_names, squad_names,
                  linked: set[str] | None = None,
                  since: date | None = FMKOREA_SERVING_SINCE
                  ) -> tuple[list[dict], int, int]:
@@ -290,7 +321,11 @@ def serving_rows(rows: list[dict], *, relevance_terms, player_names,
     제목과 확정 선수 연결을 더 보는 대신, 본문은 이름도 구단 키워드도 보지 않는다
     (스치는 언급으로 타 구단 기사가 딸려 온다 · 이름 4건 · 구단 키워드 14건).
     fmkorea 외 소스는 아스날 전용 피드라 대상이 아니다."""
-    surnames = roster_surnames(player_names)
+    squad = set(squad_names) & set(player_names)
+    targets = set(player_names) - squad
+    surnames = roster_surnames(squad)
+    # 1군 성과 겹치는 영입 대상 성은 1군 쪽 판정이 먼저 받는다 (단계를 묻지 않는다)
+    target_surnames = roster_surnames(targets)
     linked = linked or set()
     keep, hidden, stale = [], 0, 0
     for r in rows:
@@ -298,7 +333,8 @@ def serving_rows(rows: list[dict], *, relevance_terms, player_names,
             keep.append(r)
         elif _published_before(r, since):
             stale += 1
-        elif _serving_kept(r, relevance_terms, player_names, surnames, linked):
+        elif _serving_kept(r, relevance_terms, squad, surnames, linked,
+                           targets, target_surnames):
             keep.append(r)
         else:
             hidden += 1
@@ -737,14 +773,16 @@ def publish(run_id: str) -> None:
             "Arsenal.com 늦게 들어온 옛 글 서빙 제외 %d건 (발행 %d일 초과 뒤 저장)",
             late, REPUBLISHED_MAX_AGE_DAYS)
     # 수집 필터 도입 전 적재된 fmkorea 무관 글을 서빙에서만 제외 (DB 는 보존).
-    # 어댑터가 들고 있는 인정 집합을 그대로 써서 수집 · 서빙 기준을 하나로 묶는다.
+    # 어댑터가 들고 있는 인정 집합을 그대로 쓰되, 서빙은 그중 1군 밖 이름 (영입 대상) 을
+    # 이적 단계가 있을 때만 인정한다 (2026-11-30) — 수집은 84명 그대로 받는다.
     # 목록에서 빠지면 sweep_orphan_pages 가 상세 페이지도 함께 정리한다.
     fm = next((a for a in adapters if a.source_id == "fmkorea"), None)
     if fm is not None:
         with engine.connect() as c:
             linked = set(c.execute(text(LINKED_HASHES_SQL)).scalars().all())
         rows, hidden, stale = serving_rows(rows, relevance_terms=fm.relevance_terms,
-                                           player_names=fm.player_names, linked=linked)
+                                           player_names=fm.player_names,
+                                           squad_names=pstore.squad_ko_names(), linked=linked)
         if hidden:
             logging.getLogger(__name__).info("fmkorea 무관 글 서빙 제외 %d건", hidden)
         if stale:

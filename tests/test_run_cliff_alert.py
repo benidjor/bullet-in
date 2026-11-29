@@ -83,7 +83,7 @@ def _row(sid, title="", body="", ko="", h="h1"):
 def _hide(rows, linked=None):
     """무관 필터만 보는 헬퍼 — 옛 글 계수는 아래 전용 테스트가 따로 본다."""
     keep, hidden, _stale = serving_rows(
-        rows, relevance_terms=TERMS, player_names=NAMES, linked=linked or set())
+        rows, relevance_terms=TERMS, player_names=NAMES, squad_names=NAMES, linked=linked or set())
     return keep, hidden
 
 
@@ -166,7 +166,7 @@ def test_serving_rows_drops_fmkorea_published_before_the_window():
     # fmkorea 검색이 옛 글을 함께 물어 온다 — 2026-02 글이 지금 소식처럼 카드로 떴다
     # (2026-08-27 실측 275건 중 19건이 2026-06 이전 · 그중 11건 노출).
     keep, hidden, stale = serving_rows(
-        [_dated(_dt(2026, 2, 9))], relevance_terms=TERMS, player_names=NAMES,
+        [_dated(_dt(2026, 2, 9))], relevance_terms=TERMS, player_names=NAMES, squad_names=NAMES,
         linked=set())
     assert keep == [] and stale == 1
     assert hidden == 0                      # 무관이 아니라 옛 글이라 빠졌다
@@ -174,7 +174,7 @@ def test_serving_rows_drops_fmkorea_published_before_the_window():
 
 def test_serving_rows_keeps_fmkorea_inside_the_window():
     keep, hidden, stale = serving_rows(
-        [_dated(_dt(2026, 8, 23))], relevance_terms=TERMS, player_names=NAMES,
+        [_dated(_dt(2026, 8, 23))], relevance_terms=TERMS, player_names=NAMES, squad_names=NAMES,
         linked=set())
     assert len(keep) == 1 and stale == 0 and hidden == 0
 
@@ -182,7 +182,7 @@ def test_serving_rows_keeps_fmkorea_inside_the_window():
 def test_serving_rows_keeps_fmkorea_without_a_published_date():
     # 뺄 근거가 없으면 남긴다 — 발행일 미상을 옛 글로 단정하지 않는다.
     keep, hidden, stale = serving_rows(
-        [_dated(None)], relevance_terms=TERMS, player_names=NAMES, linked=set())
+        [_dated(None)], relevance_terms=TERMS, player_names=NAMES, squad_names=NAMES, linked=set())
     assert len(keep) == 1 and stale == 0
 
 
@@ -190,7 +190,7 @@ def test_serving_rows_window_applies_to_fmkorea_only():
     # 다른 소스는 아스날 전용 피드라 대상이 아니다 (무관 필터와 같은 경계).
     keep, hidden, stale = serving_rows(
         [_dated(_dt(2022, 10, 22), sid="guardian")],
-        relevance_terms=TERMS, player_names=NAMES, linked=set())
+        relevance_terms=TERMS, player_names=NAMES, squad_names=NAMES, linked=set())
     assert len(keep) == 1 and stale == 0
 
 
@@ -208,7 +208,7 @@ def test_linked_hashes_sql_drops_mention():
     with _linked_db() as c:
         from sqlalchemy import text
         from bullet_in.run import LINKED_HASHES_SQL
-        c.execute(text("INSERT INTO players VALUES (1,'confirmed'),(2,'confirmed'),(3,'candidate')"))
+        c.execute(text("INSERT INTO players (id,status) VALUES (1,'confirmed'),(2,'confirmed'),(3,'candidate')"))
         # 운영 스키마는 (content_hash, player_id) 가 PK 라 한 기사에 같은 선수를 두 번
         # 넣을 수 없다 — 'both' 는 서로 다른 선수 둘로 만든다 (실물과 같은 모양).
         c.execute(text("INSERT INTO article_players VALUES "
@@ -229,12 +229,12 @@ def _linked_db():
     from sqlalchemy import create_engine, text
     engine = create_engine("sqlite://")
     with engine.begin() as c:
-        c.execute(text("CREATE TABLE players (id INTEGER, status TEXT)"))
+        c.execute(text("CREATE TABLE players (id INTEGER, status TEXT, category TEXT DEFAULT 'squad')"))
         c.execute(text("CREATE TABLE article_players "
                        "(content_hash TEXT, player_id INTEGER, role TEXT)"))
         c.execute(text("CREATE TABLE articles "
                        "(content_hash TEXT, title_ko TEXT, title_original TEXT, "
-                       "transfer_stage TEXT)"))
+                       "transfer_stage TEXT, summary_ko TEXT)"))
         yield c
 
 
@@ -246,10 +246,10 @@ def test_linked_hashes_sql_keeps_archived_player_linked_to_arsenal():
     with _linked_db() as c:
         from sqlalchemy import text
         from bullet_in.run import LINKED_HASHES_SQL
-        c.execute(text("INSERT INTO players VALUES (1,'archived')"))
+        c.execute(text("INSERT INTO players (id,status) VALUES (1,'archived')"))
         c.execute(text("INSERT INTO article_players VALUES "
                        "('link',1,'subject'),('dest',1,'subject')"))
-        c.execute(text("INSERT INTO articles VALUES "
+        c.execute(text("INSERT INTO articles (content_hash,title_ko,title_original,transfer_stage) VALUES "
                        "('link','아스날, 영입 문의','x','interest'),"     # 링크 근거
                        "('dest','첼시, 영입 합의','x','agreed')"))       # 거취 — 제목에 아스날 없음
         got = set(c.execute(text(LINKED_HASHES_SQL)).scalars().all())
@@ -265,9 +265,9 @@ def test_linked_hashes_sql_drops_archived_player_never_linked_to_arsenal():
     with _linked_db() as c:
         from sqlalchemy import text
         from bullet_in.run import LINKED_HASHES_SQL
-        c.execute(text("INSERT INTO players VALUES (1,'archived')"))
+        c.execute(text("INSERT INTO players (id,status) VALUES (1,'archived')"))
         c.execute(text("INSERT INTO article_players VALUES ('a',1,'subject'),('b',1,'subject')"))
-        c.execute(text("INSERT INTO articles VALUES "
+        c.execute(text("INSERT INTO articles (content_hash,title_ko,title_original,transfer_stage) VALUES "
                        "('a','리즈, 영입 준비','x','interest'),('b','노팅엄, 제안','x','negotiating')"))
         got = set(c.execute(text(LINKED_HASHES_SQL)).scalars().all())
     assert got == set()
@@ -278,9 +278,9 @@ def test_linked_hashes_sql_arsenal_link_counts_english_title():
     with _linked_db() as c:
         from sqlalchemy import text
         from bullet_in.run import LINKED_HASHES_SQL
-        c.execute(text("INSERT INTO players VALUES (1,'archived')"))
+        c.execute(text("INSERT INTO players (id,status) VALUES (1,'archived')"))
         c.execute(text("INSERT INTO article_players VALUES ('a',1,'subject')"))
-        c.execute(text("INSERT INTO articles VALUES "
+        c.execute(text("INSERT INTO articles (content_hash,title_ko,title_original,transfer_stage) VALUES "
                        "('a','첼시, 영입 합의','Arsenal make approach for the defender','interest')"))
         got = set(c.execute(text(LINKED_HASHES_SQL)).scalars().all())
     assert got == {"a"}
@@ -296,11 +296,11 @@ def test_linked_hashes_sql_needs_a_stage_for_archived_player_articles():
     with _linked_db() as c:
         from sqlalchemy import text
         from bullet_in.run import LINKED_HASHES_SQL
-        c.execute(text("INSERT INTO players VALUES (1,'archived'),(2,'confirmed')"))
+        c.execute(text("INSERT INTO players (id,status) VALUES (1,'archived'),(2,'confirmed')"))
         c.execute(text("INSERT INTO article_players VALUES "
                        "('link',1,'subject'),('match',1,'subject'),('blank',1,'subject'),"
                        "('ours',2,'subject')"))
-        c.execute(text("INSERT INTO articles VALUES "
+        c.execute(text("INSERT INTO articles (content_hash,title_ko,title_original,transfer_stage) VALUES "
                        "('link','아스날, 영입 문의','x','interest'),"
                        "('match','레알 마드리드, 비니시우스 없는 세비야전 대승','x','other'),"
                        "('blank','레알 마드리드, 훈련 복귀','x',NULL),"   # 아직 분류 전
@@ -373,3 +373,121 @@ def test_cliff_ignores_a_skipped_source():
     assert cliff_alert_payload({"bbc_sport": 3}, [{"bbc_sport": 3, "x_afcstuff": 2}],
                                adapters=[], sources={}, success_rate=1.0,
                                run_id="r", skip={"x_afcstuff"}) is None
+
+
+# ── 영입 대상 이름의 힘 줄이기 · #556 재검토 (2026-11-30 사용자 결정 · V3) ─────────────
+# 확정 84명 중 1군 (squad · manager) 이 아닌 영입 대상 · 링크 선수 이름이 그 선수의 다른
+# 구단 근황 글을 화면에 남기고 있었다 (2주 검토 · 아스날 낱말 없는 카드 66장 중 40장). 영입 대상
+# 이름은 그 글에 표시하는 이적 단계가 있을 때만 인정한다.
+V3_NAMES = {"칼빈 디오망데", "얀 디오망데", "마커스 래시포드"}
+SQUAD = {"칼빈 디오망데"}                 # 1군 — 나머지 둘은 영입 대상 쪽
+
+
+def _staged(title_ko, stage, h="t1"):
+    r = _row("fmkorea", title_ko, "본문", ko=title_ko, h=h)
+    r["transfer_stage"] = stage
+    return r
+
+
+def _keep(rows, linked=None):
+    keep, hidden, _stale = serving_rows(rows, relevance_terms=TERMS, player_names=V3_NAMES,
+                                        squad_names=SQUAD, linked=linked or set())
+    return [r["content_hash"] for r in keep]
+
+
+def test_target_name_without_a_stage_is_dropped():
+    """영입 대상의 다른 구단 근황 — 「맨유 복귀 임박한 마커스 래시포드」 꼴."""
+    assert _keep([_staged("맨유 복귀 임박한 마커스 래시포드", "other")]) == []
+
+
+def test_target_name_with_a_displayable_stage_is_kept():
+    assert _keep([_staged("마커스 래시포드, 이적 협상 진전", "negotiating")]) == ["t1"]
+
+
+def test_target_surname_follows_the_same_gate():
+    assert _keep([_staged("래시포드, 맨유 복귀 임박", "other")]) == []
+    assert _keep([_staged("래시포드, 이적 협상 진전", "negotiating")]) == ["t1"]
+
+
+def test_squad_name_needs_no_stage():
+    assert _keep([_staged("칼빈 디오망데, 훈련 복귀", "other")]) == ["t1"]
+
+
+def test_squad_surname_is_checked_before_a_target_with_the_same_surname():
+    """성 「디오망데」 는 1군 (칼빈) 과 영입 대상 (얀) 이 함께 쓴다 — 1군 쪽을 먼저 봐서 단계를 묻지 않는다."""
+    assert _keep([_staged("디오망데, 훈련 복귀", "other")]) == ["t1"]
+
+
+def test_target_name_with_arsenal_in_the_title_is_kept_without_a_stage():
+    """구단 키워드 갈래가 먼저다 — 「아스날, 래시포드 활약 주시」 는 단계가 없어도 남는다."""
+    assert _keep([_staged("아스날, 마커스 래시포드 활약 주시", "other")]) == ["t1"]
+
+
+def test_single_token_target_name_goes_through_the_full_name_gate():
+    """한 어절 · 두 글자 성 영입 대상 (「케파」 · 「알렉스 스콧」) 은 성 목록에 없어 이름 갈래로만 걸린다."""
+    names = SQUAD | {"케파", "알렉스 스콧"}
+    def keep(title, stage):
+        k, _h, _s = serving_rows([_staged(title, stage)], relevance_terms=TERMS,
+                                 player_names=names, squad_names=SQUAD, linked=set())
+        return [r["content_hash"] for r in k]
+    assert keep("케파, 첼시 복귀전 선발", "other") == []
+    assert keep("케파, 이적 협상 진전", "negotiating") == ["t1"]
+    assert keep("알렉스 스콧, 이적 협상 진전", "negotiating") == ["t1"]
+
+
+def test_no_target_names_means_the_target_gate_lets_nothing_in():
+    """영입 대상이 하나도 없을 때 — is_arsenal_relevant 는 빈 목록을 「필터 없음」 으로 읽어
+    True 를 돌려준다. 그 값이 새면 단계만 있는 아무 글이나 남는다."""
+    r = _staged("첼시, 미드필더 영입 협상", "negotiating")
+    keep, hidden, _stale = serving_rows([r], relevance_terms=TERMS, player_names=SQUAD,
+                                        squad_names=SQUAD, linked=set())
+    assert keep == [] and hidden == 1
+
+
+def _linked(players, links, articles):
+    with _linked_db() as c:
+        from sqlalchemy import text
+        from bullet_in.run import LINKED_HASHES_SQL
+        c.execute(text("INSERT INTO players (id,status,category) VALUES " + players))
+        c.execute(text("INSERT INTO article_players VALUES " + links))
+        c.execute(text("INSERT INTO articles (content_hash,title_ko,title_original,"
+                       "transfer_stage,summary_ko) VALUES " + articles))
+        return set(c.execute(text(LINKED_HASHES_SQL)).scalars().all())
+
+
+def test_linked_sql_needs_a_stage_for_a_confirmed_target():
+    got = _linked("(1,'confirmed','external'),(2,'confirmed','squad'),(3,'confirmed','manager')",
+                  "('near',1,'subject'),('far',1,'subject'),('ours',2,'subject'),('boss',3,'subject')",
+                  "('near','래시포드, 이적 협상','x','negotiating',NULL),"
+                  "('far','맨유 복귀 임박한 래시포드','x','other','맨유 복귀 임박'),"
+                  "('ours','라이스, 훈련 복귀','x','other',NULL),"
+                  "('boss','아르테타 기자회견','x','other',NULL)")
+    assert got == {"near", "ours", "boss"}
+
+
+def test_linked_sql_keeps_archived_lead_when_the_summary_names_arsenal():
+    """#556 재검토 — 보관 선수가 주역인 아스날 경기 글 (`88e35b0a`) 이 빠졌다."""
+    got = _linked("(1,'archived','external')",
+                  "('link',1,'subject'),('match',1,'subject'),('away',1,'subject')",
+                  "('link','아스날, 이삭 영입 문의','x','interest',NULL),"
+                  "('match','이삭의 사례는 페널티킥을…','x','other',"
+                  "'아스날과 리버풀의 경기 중 팀버가 이삭의 유니폼을 잡아당긴 장면'),"
+                  "('away','리버풀, 이삭 없는 경기 대승','x','other','리버풀이 대승했다')")
+    assert got == {"link", "match"}
+
+
+def test_linked_sql_summary_exception_reads_all_three_spellings():
+    """요약의 아스날 표기는 셋 (아스날 · 아스널 · Arsenal) — 제목 판정 (_ARSENAL_TITLE) 과 같다."""
+    got = _linked("(1,'archived','external')",
+                  "('link',1,'subject'),('nal',1,'subject'),('eng',1,'subject')",
+                  "('link','아스날, 이삭 영입 문의','x','interest',NULL),"
+                  "('nal','이삭 판정 논란','x','other','아스널과 리버풀의 경기 중'),"
+                  "('eng','이삭 판정 논란','x','other','During the ARSENAL match at Anfield')")
+    assert got == {"link", "nal", "eng"}
+
+
+def test_linked_sql_summary_exception_is_for_archived_players_only():
+    """요약에 아스날이 있어도 확정 영입 대상 주역 글은 단계를 요구한다 (측정 V2 기각)."""
+    got = _linked("(1,'confirmed','external')", "('a',1,'subject')",
+                  "('a','벤트너가 회상하는 유벤투스 시절','x','other','전 아스날 공격수 벤트너가')")
+    assert got == set()

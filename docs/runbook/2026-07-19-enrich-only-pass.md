@@ -211,6 +211,7 @@ fm_cfg = next(s for s in cfg["sources"] if s.get("adapter") == "fmkorea")
 rows, hidden, stale = serving_rows(rows,
     relevance_terms=fm_cfg.get("config", {}).get("relevance_terms", []),
     player_names=PlayerStore(engine).confirmed_ko_names(),
+    squad_names=PlayerStore(engine).squad_ko_names(),
     linked=linked)
 print(f"서빙 제외 — 무관 {hidden}건 · 옛 글 {stale}건")
 write_site(rows, load_sources("config/sources.yaml"), "site",
