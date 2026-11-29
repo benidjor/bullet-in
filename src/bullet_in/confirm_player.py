@@ -109,12 +109,13 @@ def _render(engine) -> None:
     rows, late = drop_late_official(rows)
     log.info("서빙 제외 — Arsenal.com 늦게 들어온 옛 글 %d건", late)
     cfg = yaml.safe_load(Path("config/sources.yaml").read_text())
-    adapters = build_adapters(cfg,
-                              fmkorea_player_names=PlayerStore(engine).confirmed_ko_names())
+    pstore = PlayerStore(engine)
+    adapters = build_adapters(cfg, fmkorea_player_names=pstore.confirmed_ko_names())
     fm = next((a for a in adapters if a.source_id == "fmkorea"), None)
     if fm is not None:
         rows, hidden, stale = serving_rows(rows, relevance_terms=fm.relevance_terms,
-                                           player_names=fm.player_names, linked=linked)
+                                           player_names=fm.player_names,
+                                           squad_names=pstore.squad_ko_names(), linked=linked)
         log.info("서빙 제외 — 무관 %d건 · 옛 글 %d건", hidden, stale)
     write_site(rows, load_sources("config/sources.yaml"), "site",
                directory=journalist_directory("config/credibility.yaml"),

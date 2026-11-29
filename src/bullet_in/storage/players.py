@@ -163,6 +163,16 @@ class PlayerStore:
                 "SELECT ko_name FROM players WHERE status='confirmed' "
                 "AND ko_name IS NOT NULL")).all()}
 
+    def squad_ko_names(self) -> set[str]:
+        """서빙 판정의 1군 이름 (2026-11-30 사용자 결정) — 확정 1군 선수 · 감독.
+
+        confirmed_ko_names 의 나머지 (영입 대상 · 링크 선수) 는 그 글에 이적 단계가 있을
+        때만 인정한다 (run.serving_rows). 1군 정의는 scope_roster 와 같다."""
+        with self.engine.connect() as c:
+            return {r[0] for r in c.execute(text(
+                "SELECT ko_name FROM players WHERE status='confirmed' "
+                "AND category IN ('squad','manager') AND ko_name IS NOT NULL")).all()}
+
     def scope_roster(self) -> list[tuple[str, str]]:
         """수집 범위 판정의 이름 재료 (설계 2026-10-07 §2.2) — 확정 1군 선수 · 감독."""
         with self.engine.connect() as c:

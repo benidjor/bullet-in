@@ -65,7 +65,9 @@ with engine.connect() as c:
 adapters = build_adapters(cfg, fmkorea_player_names=PlayerStore(engine).confirmed_ko_names())
 fm = next(a for a in adapters if a.source_id == "fmkorea")
 rows, hidden, stale = serving_rows(rows, relevance_terms=fm.relevance_terms,
-                                   player_names=fm.player_names, linked=linked)
+                                   player_names=fm.player_names,
+                                   squad_names=PlayerStore(engine).squad_ko_names(),
+                                   linked=linked)
 blank = sum(1 for r in rows if not r["transfer_stage"])
 assert blank == 0, f"stage 빈 행 {blank} — 렌더 중단"
 

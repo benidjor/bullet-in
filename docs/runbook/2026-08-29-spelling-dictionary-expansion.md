@@ -20,7 +20,8 @@ with engine.connect() as c:
 fm = next(s["config"] for s in cfg["sources"] if s["source_id"] == "fmkorea")
 kept, hidden, stale = serving_rows(rows,
     relevance_terms=fm.get("relevance_terms") or [],
-    player_names=PlayerStore(engine).confirmed_ko_names(), linked=linked)
+    player_names=PlayerStore(engine).confirmed_ko_names(),
+    squad_names=PlayerStore(engine).squad_ko_names(), linked=linked)
 ```
 
 `serving_rows` 는 값을 **셋** 돌려준다 (남길 행 · 무관 제외 · 옛 글 제외).
