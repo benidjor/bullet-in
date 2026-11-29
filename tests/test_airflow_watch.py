@@ -3,11 +3,24 @@ import json
 import subprocess
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from bullet_in import airflow_watch, notify
 from bullet_in.airflow_watch import (airflow_counts, completion, evaluate, gate_signal_deaths,
                                      journal_counts, latest_success_age, should_alert)
 
 NOW = datetime(2026, 9, 6, 6, 0, tzinfo=timezone.utc)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_airflow_logs(monkeypatch, tmp_path):
+    """main() 의 게이트 집계가 운영 기본 경로 (/home/ubuntu/airflow/logs) 를 읽지 않게 한다.
+
+    그 경로는 모듈을 불러올 때 AIRFLOW_HOME 으로 정해진다. 경로를 바꾸지 않은 시험 셋이
+    CI 러너의 실제 파일 시스템을 읽어, /home/ubuntu 가 있고 못 들어가는 러너에서만
+    PermissionError 로 실패했다 (2026-11-29 · main 16:14 실패 · 3분 전 PR 실행은 통과).
+    경로를 직접 정하는 시험은 이 값을 다시 덮는다."""
+    monkeypatch.setattr(airflow_watch, "AIRFLOW_LOG_ROOT", tmp_path / "airflow-logs")
 
 
 def _cp(rc, stdout="", stderr=""):
