@@ -37,11 +37,13 @@
    머리글 건수는 「그 구역에 실제로 놓인 오늘치」 다 (2026-08-30 c안을 구역마다).
    가십 바로가기 · 전체 기사 링크는 카드가 보이는 첫 구역 머리글에만 단다 (head_kind)
    — 가십이 0건이면 바로가기는 걸지 않는다. 위쪽 띠 기사만 있는 구역은 머리글 없이
-   숨김 카드만 내보낸다 (필터를 걸면 드러난다). #}
+   숨김 카드만 내보낸다 (필터를 걸면 드러난다).
+   맨 위 바로가기 줄은 카드가 보이는 구역마다 가장 최근 날짜를 적는다 (2026-11-30 사용자 결정). #}
+{% if secnav %}<nav class="secnav" aria-label="구역 바로가기">{% for n in secnav %}<a href="{{ n.href }}">{{ n.title }}<span>{{ n.day }}</span></a>{% endfor %}</nav>{% endif %}
 {% for s in sections if s.days %}
 {% set head = s.kind == head_kind %}
 <section class="sect" data-kind="{{ s.kind }}">
-{% if not s.empty %}<div class="sechead"><h2>{{ s.title }}</h2><span class="secside"><span class="kst">오늘 {{ s.today }}건{% if head and gossip_today %} · <a class="gossipjump" href="#gossip">가십 {{ gossip_today }}건</a>{% endif %}{% if head %} · 시각 KST 기준{% endif %}</span>{% if head %}<a class="seclink" href="all.html">전체 기사 보기</a>{% endif %}</span></div>{% endif %}
+{% if not s.empty %}<div class="sechead" id="sec-{{ s.kind }}"><h2>{{ s.title }}</h2><span class="secdesc">{{ s.desc }}</span><span class="secside"><span class="kst">오늘 {{ s.today }}건{% if head and gossip_today %} · <a class="gossipjump" href="#gossip">가십 {{ gossip_today }}건</a>{% endif %}{% if head %} · 시각 KST 기준{% endif %}</span>{% if head %}<a class="seclink" href="all.html">전체 기사 보기</a>{% endif %}</span></div>{% endif %}
 
 {# 첫 화면 카드 상한은 app.js 가 건다 (data-cap · 정렬을 바꿔도 다시 센다). #}
 <div class="latest{{ ' latestcut' if s.cut }}" data-cap="6">
